@@ -43,3 +43,19 @@ Mealie seeds an administrator account on first start
 (`changeme@example.com` / `MyPassword`) rather than presenting a setup wizard.
 Its own About page flags this until the account is changed. We created a real
 account and removed the default.
+
+# Findings while building the pipeline
+
+## The project defends itself locally
+
+`mise run setup` installs pre-commit hooks (`uv run pre-commit install`). When
+we tried to commit a deliberate lint error to demonstrate the CI gate, the
+`ruff check` hook auto-fixed the unused import and aborted the commit — the
+error never reached a commit at all.
+
+Producing the demonstration required `git commit --no-verify` to bypass the
+hook. That turned out to be a better illustration than the one we planned:
+pre-commit catches the problem on the developer's machine, and CI catches it on
+the server for the case where a developer skips the hooks. Local hooks are
+advisory because they can be bypassed with one flag; the branch protection rule
+is the enforcement.

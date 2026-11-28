@@ -295,19 +295,26 @@
           - libssl-dev
         state: present
         update_cache: yes
+   
+    - name: Check whether mise is installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/mise
+      register: mise_binary
 
     - name: Download the mise installer
       ansible.builtin.get_url:
         url: https://mise.run
-        dest: /tmp/mise-install.sh
+        dest: /usr/local/src/mise-install.sh
         mode: "0755"
+      when: not mise_binary.stat.exists
 
     - name: Install mise system-wide
-      ansible.builtin.command: /tmp/mise-install.sh
+      ansible.builtin.command: /usr/local/src/mise-install.sh
       environment:
         MISE_INSTALL_PATH: /usr/local/bin/mise
       args:
         creates: /usr/local/bin/mise
+    
 
     - name: Install the pinned toolchain for the runner user
       ansible.builtin.command: >
@@ -353,10 +360,10 @@
     - name: Show completion message
       ansible.builtin.debug:
         msg:
-          - "Lab 7 complete - Dana Harper"
-          - "Gitea {{ gitea_version }} is serving at {{ gitea_root_url }}"
+          - "Final project CI host provisioned - Dana Harper"
+          - "Gitea {{ gitea_version }} serving at {{ gitea_root_url }}"
           - "Gitea Runner {{ runner_version }} registered with labels: {{ runner_labels }}"
-          - "Actions enabled, runner executing on the host OS without Docker"
+          - "Mealie toolchain installed: python {{ mise_python }}, node {{ mise_node }}, pnpm {{ mise_pnpm }}, uv {{ mise_uv }}"
           - "Both services enabled at boot"
 
   handlers:
