@@ -1,0 +1,13 @@
+{"version": 2, "width": 211, "height": 42, "timestamp": 1795745723, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.164005, "o", "\u001b[?2004h\u001b]0;dana@DebianVB: ~/mealie\u0007\u001b[01;32mdana@DebianVB\u001b[00m:\u001b[01;34m~/mealie\u001b[00m$ "]
+[9.157131, "o", "\u001b[7mcurl -s http://localhost:9000/api/app/about\u001b[27m"]
+[10.033145, "o", "\r\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[Ccurl -s http://localhost:9000/api/app/about\r\n"]
+[10.033435, "o", "\u001b[?2004l\r"]
+[10.667449, "o", "{\"production\":false,\"version\":\"develop\",\"demoStatus\":false,\"allowSignup\":false,\"allowPasswordLogin\":true,\"defaultGroupSlug\":\"home\",\"defaultHouseholdSlug\":\"family\",\"enableOidc\":false,\"oidcRedirect\":false,\"oidcProviderName\":\"OAuth\",\"enableReverseProxyAuth\":false,\"tokenTime\":256,\"allowedIframeHosts\":[\"youtube.com\",\"youtube-nocookie.com\",\"vimeo.com\",\"player.vimeo.com\"],\"brandingName\":\"Mealie\",\"brandingLogoUrl\":null}"]
+[10.755108, "o", "\u001b[?2004h\u001b]0;dana@DebianVB: ~/mealie\u0007\u001b[01;32mdana@DebianVB\u001b[00m:\u001b[01;34m~/mealie\u001b[00m$ "]
+[19.640789, "o", "\u001b[7mcurl -sI http://localhost:3000 | head -1\u001b[27m"]
+[20.461433, "o", "\r\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[Ccurl -sI http://localhost:3000 | head -1\r\n\u001b[?2004l\r"]
+[21.112907, "o", "HTTP/1.1 200 OK\r\r\n"]
+[21.183897, "o", "\u001b[?2004h\u001b]0;dana@DebianVB: ~/mealie\u0007\u001b[01;32mdana@DebianVB\u001b[00m:\u001b[01;34m~/mealie\u001b[00m$ "]
+[29.489197, "o", "\u001b[7mexit\u001b[27m"]
+[30.723884, "o", "\b\b\b\bexit\r\n\u001b[?2004l\rexit\r\n"]
