@@ -1,0 +1,518 @@
+---
+# Final project CI infrastructure - Dana Harper
+#
+# Play 1 provisions the Gitea forge on a public VPS, behind Caddy with TLS.
+# Play 2 provisions the Actions runner on the Debian VM, where the build
+# toolchain and the memory to use it live.
+
+- name: Provision the Gitea forge
+  hosts: gitea
+  become: yes
+
+  vars:
+    gitea_version: "28.3.0"
+    gitea_domain: "dana-gitea.duckdns.org"
+    gitea_root_url: "https://dana-gitea.duckdns.org/"
+    gitea_http_port: 3001
+    gitea_admin_user: "dana"
+    gitea_admin_password: "{{ vault_gitea_admin_password }}"
+    gitea_admin_email: "dana.harper151@myci.csuci.edu"
+    josh_user: "josh"
+    josh_password: "{{ vault_josh_password }}"
+    josh_email: "joshua.jacobson950@myci.csuci.edu"
+
+  tasks:
+
+    # ---------- Swap, so git operations on a large repo survive 1 GB ----------
+
+    - name: Create a swap file
+      ansible.builtin.command: fallocate -l 2G /swapfile
+      args:
+        creates: /swapfile
+
+    - name: Secure the swap file
+      ansible.builtin.file:
+        path: /swapfile
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Check whether the swap file is formatted
+      ansible.builtin.command: swaplabel /swapfile
+      register: swap_formatted
+      changed_when: false
+      failed_when: false
+
+    - name: Format the swap file
+      ansible.builtin.command: mkswap /swapfile
+      when: swap_formatted.rc != 0
+
+    - name: Enable swap at boot
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+        state: present
+
+    - name: Turn swap on
+      ansible.builtin.command: swapon /swapfile
+      register: swapon_result
+      changed_when: swapon_result.rc == 0
+      failed_when: swapon_result.rc != 0 and 'already' not in swapon_result.stderr
+
+    # ---------- Base packages ----------
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - git
+          - sqlite3
+          - curl
+          - ufw
+          - debian-keyring
+          - debian-archive-keyring
+          - apt-transport-https
+        state: present
+        update_cache: yes
+
+    # ---------- Gitea user and directories ----------
+
+    - name: Create the git system user
+      ansible.builtin.user:
+        name: git
+        system: yes
+        shell: /bin/bash
+        comment: "Git Version Control"
+        home: /home/git
+        create_home: yes
+
+    - name: Create Gitea data directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: git
+        group: git
+        mode: "0750"
+      loop:
+        - /var/lib/gitea
+        - /var/lib/gitea/custom
+        - /var/lib/gitea/data
+        - /var/lib/gitea/log
+
+    - name: Create the Gitea config directory
+      ansible.builtin.file:
+        path: /etc/gitea
+        state: directory
+        owner: root
+        group: git
+        mode: "0770"
+
+    # ---------- Gitea binary ----------
+
+    - name: Download the Gitea binary
+      ansible.builtin.get_url:
+        url: "https://dl.gitea.com/gitea/{{ gitea_version }}/gitea-{{ gitea_version }}-linux-amd64"
+        dest: /usr/local/bin/gitea
+        owner: root
+        group: root
+        mode: "0755"
+
+    # ---------- Gitea configuration ----------
+
+    - name: Write the Gitea configuration file
+      ansible.builtin.copy:
+        dest: /etc/gitea/app.ini
+        owner: git
+        group: git
+        mode: "0640"
+        force: no
+        content: |
+          APP_NAME = Mealie Mirror - COMP590 Final Project
+          RUN_USER = git
+          RUN_MODE = prod
+          WORK_PATH = /var/lib/gitea
+
+          [server]
+          PROTOCOL = http
+          DOMAIN = {{ gitea_domain }}
+          HTTP_ADDR = 127.0.0.1
+          HTTP_PORT = {{ gitea_http_port }}
+          ROOT_URL = {{ gitea_root_url }}
+          DISABLE_SSH = true
+          APP_DATA_PATH = /var/lib/gitea/data
+
+          [database]
+          DB_TYPE = sqlite3
+          PATH = /var/lib/gitea/data/gitea.db
+
+          [repository]
+          ROOT = /var/lib/gitea/data/gitea-repositories
+
+          [security]
+          INSTALL_LOCK = true
+
+          [service]
+          DISABLE_REGISTRATION = true
+
+          [actions]
+          ENABLED = true
+          DEFAULT_ACTIONS_URL = github
+
+          [log]
+          MODE = file
+          LEVEL = info
+          ROOT_PATH = /var/lib/gitea/log
+
+    # ---------- Gitea service ----------
+
+    - name: Install the Gitea systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/gitea.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Gitea (Git with a cup of tea)
+          After=syslog.target
+          After=network.target
+
+          [Service]
+          RestartSec=2s
+          Type=simple
+          User=git
+          Group=git
+          WorkingDirectory=/var/lib/gitea/
+          ExecStart=/usr/local/bin/gitea web -c /etc/gitea/app.ini
+          Restart=always
+          Environment=USER=git HOME=/home/git GITEA_WORK_DIR=/var/lib/gitea
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart gitea
+
+    - name: Enable and start the Gitea service
+      ansible.builtin.systemd_service:
+        name: gitea
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+    - name: Wait for Gitea to accept connections
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ gitea_http_port }}"
+        timeout: 120
+
+    # ---------- Accounts ----------
+
+    - name: Create the Ansible temp directory for the git user
+      ansible.builtin.file:
+        path: /home/git/.ansible/tmp
+        state: directory
+        owner: git
+        group: git
+        mode: "0700"
+
+    - name: List existing Gitea users
+      ansible.builtin.command: /usr/local/bin/gitea --config /etc/gitea/app.ini admin user list
+      become_user: git
+      environment:
+        GITEA_WORK_DIR: /var/lib/gitea
+      args:
+        chdir: /var/lib/gitea
+      register: gitea_user_list
+      changed_when: false
+
+    - name: Create the Gitea admin user
+      ansible.builtin.command: >
+        /usr/local/bin/gitea --config /etc/gitea/app.ini admin user create
+        --admin
+        --username {{ gitea_admin_user }}
+        --password {{ gitea_admin_password }}
+        --email {{ gitea_admin_email }}
+        --must-change-password=false
+      become_user: git
+      environment:
+        GITEA_WORK_DIR: /var/lib/gitea
+      args:
+        chdir: /var/lib/gitea
+      when: gitea_admin_user not in gitea_user_list.stdout
+
+    - name: Create Josh's Gitea account
+      ansible.builtin.command: >
+        /usr/local/bin/gitea --config /etc/gitea/app.ini admin user create
+        --admin
+        --username {{ josh_user }}
+        --password {{ josh_password }}
+        --email {{ josh_email }}
+        --must-change-password=false
+      become_user: git
+      environment:
+        GITEA_WORK_DIR: /var/lib/gitea
+      args:
+        chdir: /var/lib/gitea
+      when: josh_user not in gitea_user_list.stdout
+
+    # ---------- Caddy, for automatic TLS ----------
+
+    - name: Ensure the apt keyrings directory exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Add the Caddy signing key
+      ansible.builtin.get_url:
+        url: https://dl.cloudsmith.io/public/caddy/stable/gpg.key
+        dest: /etc/apt/keyrings/caddy-stable.asc
+        mode: "0644"
+
+    - name: Add the Caddy apt repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/caddy-stable.asc] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
+        filename: caddy-stable
+        state: present
+
+    - name: Install Caddy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+        update_cache: yes
+
+    - name: Write the Caddyfile
+      ansible.builtin.copy:
+        dest: /etc/caddy/Caddyfile
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          {{ gitea_domain }} {
+              reverse_proxy 127.0.0.1:{{ gitea_http_port }}
+          }
+      notify: Restart caddy
+
+    - name: Enable and start Caddy
+      ansible.builtin.systemd_service:
+        name: caddy
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+    # ---------- Firewall ----------
+
+    - name: Allow SSH, HTTP and HTTPS through the firewall
+      ansible.builtin.command: "ufw allow {{ item }}"
+      register: ufw_rule
+      changed_when: "'Skipping' not in ufw_rule.stdout"
+      loop:
+        - OpenSSH
+        - 80/tcp
+        - 443/tcp
+
+    - name: Check the firewall status
+      ansible.builtin.command: ufw status
+      register: ufw_status
+      changed_when: false
+
+    - name: Set the default incoming policy to deny
+      ansible.builtin.command: ufw default deny incoming
+      register: ufw_policy
+      changed_when: "'unchanged' not in ufw_policy.stdout"
+
+    - name: Enable the firewall
+      ansible.builtin.command: ufw --force enable
+      when: "'Status: active' not in ufw_status.stdout"
+
+    - name: Show the forge summary
+      ansible.builtin.debug:
+        msg:
+          - "Gitea {{ gitea_version }} serving at {{ gitea_root_url }}"
+          - "Listening on 127.0.0.1:{{ gitea_http_port }}, fronted by Caddy with Let's Encrypt TLS"
+          - "Firewall: default deny, SSH and 80/443 open"
+          - "Self-registration disabled; accounts created by this playbook"
+
+  handlers:
+    - name: Restart gitea
+      ansible.builtin.systemd_service:
+        name: gitea
+        state: restarted
+        daemon_reload: yes
+
+    - name: Restart caddy
+      ansible.builtin.systemd_service:
+        name: caddy
+        state: restarted
+        daemon_reload: yes
+
+
+- name: Provision the CI runner
+  hosts: runner
+  become: yes
+
+  vars:
+    runner_version: "5.2.0"
+    gitea_root_url: "https://dana-gitea.duckdns.org/"
+    runner_labels: "ubuntu-latest:host"
+    mise_python: "3.14.10"
+    mise_node: "26"
+    mise_pnpm: "12.22.0"
+    mise_uv: "0.13.9"
+
+  tasks:
+
+    - name: Install Mealie build dependencies
+      ansible.builtin.apt:
+        name:
+          - git
+          - curl
+          - build-essential
+          - libsasl2-dev
+          - libldap2-dev
+          - libssl-dev
+          - nodejs
+        state: present
+        update_cache: yes
+
+    - name: Create the gitea-runner system user
+      ansible.builtin.user:
+        name: gitea-runner
+        system: yes
+        shell: /bin/bash
+        home: /var/lib/gitea-runner
+        create_home: yes
+
+    - name: Create the runner config directory
+      ansible.builtin.file:
+        path: /etc/gitea-runner
+        state: directory
+        owner: root
+        group: gitea-runner
+        mode: "0750"
+
+    - name: Download the Gitea Runner binary
+      ansible.builtin.get_url:
+        url: "https://dl.gitea.com/gitea-runner/{{ runner_version }}/gitea-runner-{{ runner_version }}-linux-amd64"
+        dest: /usr/local/bin/gitea-runner
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check whether mise is installed
+      ansible.builtin.stat:
+        path: /usr/local/bin/mise
+      register: mise_binary
+
+    - name: Download the mise installer
+      ansible.builtin.get_url:
+        url: https://mise.run
+        dest: /usr/local/src/mise-install.sh
+        mode: "0755"
+      when: not mise_binary.stat.exists
+
+    - name: Install mise system-wide
+      ansible.builtin.command: /usr/local/src/mise-install.sh
+      environment:
+        MISE_INSTALL_PATH: /usr/local/bin/mise
+      args:
+        creates: /usr/local/bin/mise
+
+    - name: Install the pinned toolchain for the runner user
+      ansible.builtin.command: >
+        /usr/local/bin/mise use --global --yes
+        python@{{ mise_python }}
+        node@{{ mise_node }}
+        pnpm@{{ mise_pnpm }}
+        uv@{{ mise_uv }}
+      become_user: gitea-runner
+      args:
+        chdir: /var/lib/gitea-runner
+        creates: /var/lib/gitea-runner/.config/mise/config.toml
+
+    - name: Write the runner configuration for host execution
+      ansible.builtin.copy:
+        dest: /etc/gitea-runner/config.yaml
+        owner: root
+        group: gitea-runner
+        mode: "0640"
+        content: |
+          log:
+            level: info
+
+          runner:
+            file: /var/lib/gitea-runner/.runner
+            capacity: 1
+            timeout: 3h
+            labels:
+              - "{{ runner_labels }}"
+
+          cache:
+            enabled: true
+      notify: Restart gitea-runner
+
+    - name: Install the Gitea Runner systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/gitea-runner.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Gitea Actions runner
+          Documentation=https://gitea.com/gitea/runner
+          After=network.target
+
+          [Service]
+          ExecStart=/usr/local/bin/gitea-runner daemon --config /etc/gitea-runner/config.yaml
+          ExecReload=/bin/kill -s HUP $MAINPID
+          WorkingDirectory=/var/lib/gitea-runner
+          TimeoutSec=0
+          RestartSec=10
+          Restart=always
+          User=gitea-runner
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart gitea-runner
+
+    - name: Create the runner service drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/gitea-runner.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Put the mise shims on the runner's PATH
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/gitea-runner.service.d/10-path.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Service]
+          Environment=PATH=/var/lib/gitea-runner/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      notify: Restart gitea-runner
+
+    - name: Enable and start the Gitea Runner service
+      ansible.builtin.systemd_service:
+        name: gitea-runner
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+    - name: Show the runner summary
+      ansible.builtin.debug:
+        msg:
+          - "Gitea Runner {{ runner_version }} on this host, labels: {{ runner_labels }}"
+          - "Toolchain: python {{ mise_python }}, node {{ mise_node }}, pnpm {{ mise_pnpm }}, uv {{ mise_uv }}"
+          - "Register it against {{ gitea_root_url }} with a token from Site Administration"
+          - "Jobs execute on the host OS, no Docker"
+
+  handlers:
+    - name: Restart gitea-runner
+      ansible.builtin.systemd_service:
+        name: gitea-runner
+        state: restarted
+        daemon_reload: yes
