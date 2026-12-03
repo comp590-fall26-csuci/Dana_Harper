@@ -53,11 +53,14 @@
         line: "/swapfile none swap sw 0 0"
         state: present
 
+    - name: Check whether swap is already on
+      ansible.builtin.command: swapon --show=NAME --noheadings
+      register: swap_active
+      changed_when: false
+
     - name: Turn swap on
       ansible.builtin.command: swapon /swapfile
-      register: swapon_result
-      changed_when: swapon_result.rc == 0
-      failed_when: swapon_result.rc != 0 and 'already' not in swapon_result.stderr
+      when: "'/swapfile' not in swap_active.stdout"
 
     # ---------- Base packages ----------
 
@@ -312,14 +315,13 @@
         - 443/tcp
 
     - name: Check the firewall status
-      ansible.builtin.command: ufw status
+      ansible.builtin.command: ufw status verbose
       register: ufw_status
       changed_when: false
 
     - name: Set the default incoming policy to deny
       ansible.builtin.command: ufw default deny incoming
-      register: ufw_policy
-      changed_when: "'unchanged' not in ufw_policy.stdout"
+      when: "'Default: deny (incoming)' not in ufw_status.stdout"
 
     - name: Enable the firewall
       ansible.builtin.command: ufw --force enable
