@@ -139,13 +139,12 @@ already Mealie dependencies, which is why they were chosen over `requests` and
 
 Stated here rather than left to be discovered:
 
-- **Volume units often cannot be converted automatically.** USDA's search
-  response omits the `foodPortions` table that maps "1 cup" to a gram weight, so
-  for most volume measures the calculator presents the ingredient with a weight
-  of zero and asks the user. Mass units convert exactly and need no
-  confirmation. Guessing a density would produce plausible, wrong numbers, which
-  is the worst available outcome; fetching the detail endpoint per candidate
-  would fix it at the cost of one API call per ingredient.
+- **Volume units can cause error, each item and quantity requires confirmation:** USDA's search
+  response omits the `foodPortions` table that maps "1 cup" to a gram weight, so amount entered
+  is not automatically converted. For some foods, when a volume is entered the USDA search cannot
+  find the food: 1 cup of onions, and "food not found" but change to 240 g onions, and it is found.
+  For each ingredient the response sends back the 5 closest matches, the user must select food and
+  enter amount a second time. 
 - **Ingredients must be saved before they can be calculated.** The calculator
   reads each ingredient's `display` string, which the server generates. Newly
   typed, unsaved ingredients have no such string and are skipped.
