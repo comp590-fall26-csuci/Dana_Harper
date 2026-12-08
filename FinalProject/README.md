@@ -1,6 +1,6 @@
-# COMP590 Final Project — Mealie
+# COMP590 DevOps Final Project — Mealie
 
-**Dana Harper and Josh** · CSUCI M.S. Computer Science · Fall 2026
+**Dana Harper and Josh Jacobson** · CSUCI M.S. Computer Science · Fall 2026
 
 We took [Mealie](https://github.com/mealie-recipes/mealie) 3.31.0 — a self-hosted recipe
 manager with a Python FastAPI backend and a Vue 3 / Nuxt 4 frontend — built it from
