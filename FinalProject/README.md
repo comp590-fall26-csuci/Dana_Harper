@@ -5,7 +5,7 @@
 We took [Mealie](https://github.com/mealie-recipes/mealie) 3.31.0 — a self-hosted recipe
 manager with a Python FastAPI backend and a Vue 3 / Nuxt 4 frontend — built it from
 source, mirrored it onto a self-hosted Gitea forge with a working CI/CD pipeline,
-containerised its development environment, and shipped a new feature through that
+provisioned a reproducible development environment with Ansible, and shipped a new feature through that
 pipeline to a tagged release.
 
 The feature is **MacroCalc**: a nutrition calculator that reads a recipe's ingredient
